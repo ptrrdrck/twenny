@@ -42,7 +42,7 @@ Light is the default. Dark follows the system, and `data-theme="light"` / `"dark
 
 Twenny-only tokens:
 - `--pin` / `--pin-ink` (`#E0A800` / `#16232B`, dark `#FFC61A` / `#06222A`): the fix itself.
-  Only the map pin and the entry button while it says Done.
+  Only the map pin and the Done button.
 - `--tile-filter`: dims the bright OSM tiles in dark mode.
 - `--dock-h`: height of the sticky entry bar.
 
@@ -53,6 +53,8 @@ Twenny-only tokens:
   one action on a line.
 - Phone-first. Twenny's tap targets are at least 44 px (36 px for small secondary buttons).
 - The entry button ("Say or type a fix") is sticky at the bottom, padded with `env(safe-area-inset-bottom)`.
+  It's gone while the box is open: the keyboard covers that part of the screen, so Done sits
+  in the Heard card instead.
 
 ## Components (forecast page)
 
@@ -80,15 +82,16 @@ Twenny-only tokens:
 - Header: `h1` "Twenny", "Use my location" as a link, the GPS state as pills
   (on `--card` there, since the header sits on the backdrop).
 - Heard: a `.cond` with the transcript box (21 px for sun), the parse line with a status
-  dot, and the "Assume N & W" checkbox.
+  dot, Done while the box is open, and the "Assume N & W" checkbox.
 - Map: a bordered, rounded, shadowed box.
 - Fix: a `.cond`; the landmark line is its value (22 px for sun), the line from you a
   `.turn`, the three formats `.train` rows (17 px), the format heard as pills, then
   Apple Maps / Google Maps / Copy buttons (`.btn`, after the forecast's gate buttons).
-  A far-off fix shows `.stale`.
+  Other ways to read it go under a "Could also be" `.lbl` as tappable `.row`s, the same as
+  recent fixes. A far-off fix shows `.stale`.
 - Recent fixes: a fold on the backdrop, like the forecast's Briefing, with `.row`s inside.
 - Footer `.links`: theme, version, map credit.
-- Entry button: the selected-tab look, sticky; `--pin` while it says Done.
+- Entry button: the selected-tab look, sticky. Done is the same button in `--pin`.
 
 ## Feel
 

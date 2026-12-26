@@ -8,9 +8,11 @@ with distance and bearing from the nearest landmark and from you.
 - Tap **Say or type a fix**. The keyboard opens: tap its mic and read the fix out
   ("32 34.5 north, 117 8.4 west", "thirty two thirty seven point two, one seventeen oh nine
   point one", "32 39 613 117 08 168"), or type it. Then tap **Done**.
-- A whole fix near San Diego shows on the map as soon as it's in. Anything else gets a
-  second look when you tap Done, which untangles the way dictation runs numbers together.
-- Stopped after the latitude? Tap the button again and say the rest; it's added on.
+- Twenny reads the numbers however the phone writes them down, run together or split up. If it
+  had to work something out, it says how ("Read as 32 39.613, 117 08.168. Check it."). If there's
+  another sensible way to read it, that's under **Could also be**, one tap away.
+- Stopped after the latitude? Tap **Say or type the rest** and it's added on.
+- Got a number wrong? Tap the box and fix it. The entry in Recent fixes changes with it.
 - **Assume N & W** (on by default) treats a fix with no directions as north/west.
 - Works offline except the map tiles. After a deploy you'll see
   "New version, tap to refresh".
