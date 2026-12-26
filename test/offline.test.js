@@ -56,8 +56,8 @@ test('Pages serves files as-is', () => {
 test('every app script parses', () => {
   // The app's own modules aren't all unit-tested; a syntax error in one
   // (a duplicate declaration, say) would still break the whole page.
-  for (const f of readdirSync(new URL('js/', ROOT)).filter(f => f.endsWith('.js'))) {
-    const r = spawnSync(process.execPath, ['--check', fileURLToPath(new URL('js/' + f, ROOT))], {encoding: 'utf8'});
-    assert.equal(r.status, 0, `js/${f}: ${r.stderr}`);
+  for (const f of readdirSync(new URL('src/', ROOT)).filter(f => f.endsWith('.js'))) {
+    const r = spawnSync(process.execPath, ['--check', fileURLToPath(new URL('src/' + f, ROOT))], {encoding: 'utf8'});
+    assert.equal(r.status, 0, `src/${f}: ${r.stderr}`);
   }
 });

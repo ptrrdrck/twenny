@@ -1,7 +1,7 @@
 // The steps from the big button to a saved fix, as the page would report them.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createEntry, isCorrection} from '../js/entry.js';
+import {createEntry, isCorrection} from '../src/entry.js';
 
 const near = (a, b) => Math.abs(a - b) < 5e-6;
 function entry(options) {

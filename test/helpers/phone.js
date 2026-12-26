@@ -31,6 +31,7 @@ class FakeCache {
     const f = this.kept.get(ignoreSearch ? full(url).split('?')[0] : full(url));
     return f && new Response(f.body, {headers: f.headers});
   }
+  async matchAll() { return Promise.all([...this.kept.keys()].map(url => this.match(url))); }
   async delete(url) { return this.kept.delete(full(url)); }
 }
 

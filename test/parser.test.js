@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseFix, tokenize, distNm, bearing, compass, fmtDist, nearestLandmarks, toDDM, toDMS, LANDMARKS
-} from '../js/twenny-core.js';
+} from '../src/twenny-core.js';
 
 const TOL = 5e-6; // degrees, about half a metre
 

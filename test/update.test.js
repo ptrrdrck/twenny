@@ -53,5 +53,5 @@ stories('updates in a browser', story => {
     await version(phone, broken);
     await enter(phone, FIX);
     assert.equal((await screen(phone)).place, PLACE);
-  }, {'js/app.js': 'const a = 1; const a = 2;'});
+  }, {'src/app.js': 'const a = 1; const a = 2;'});
 });

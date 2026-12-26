@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {nearest, fromYou, relTo, farWarning, formats, copyText, mapLinks, addRecent, usableRecents, when} from '../js/fix.js';
+import {nearest, fromYou, relTo, farWarning, formats, copyText, mapLinks, addRecent, usableRecents, when} from '../src/fix.js';
 
 const PIER = {lat: 32.5794, lon: -117.1339};
 

@@ -1,7 +1,7 @@
 // "Use my location" against a pretend GPS.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createLocator} from '../js/locate.js';
+import {createLocator} from '../src/locate.js';
 
 const at = (lat, lon, acc = 5) => ({coords: {latitude: lat, longitude: lon, accuracy: acc}});
 const settle = () => new Promise(r => setImmediate(r));

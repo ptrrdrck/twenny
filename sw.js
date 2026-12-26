@@ -17,13 +17,13 @@ const ASSETS = [
   'manifest.webmanifest',
   'css/theme.css',
   'css/app.css',
-  'js/app.js',
-  'js/entry.js',
-  'js/fix.js',
-  'js/locate.js',
-  'js/map.js',
-  'js/pwa.js',
-  'js/twenny-core.js',
+  'src/app.js',
+  'src/entry.js',
+  'src/fix.js',
+  'src/locate.js',
+  'src/map.js',
+  'src/pwa.js',
+  'src/twenny-core.js',
   'data/landmarks.js',
   'vendor/leaflet/leaflet.css',
   'vendor/leaflet/leaflet.js',
@@ -55,24 +55,28 @@ async function setNote(key, name) {
 }
 
 // GitHub's servers each hold on to a file for ten minutes, so for a while after a
-// deploy they can hand out old files and new ones together. One deploy's files all
-// carry the same date, so different dates mean a mix, until the newest is too old for
-// that. (No Age header: straight from the source, as when trying it out locally.)
+// deploy they can hand out old files and new ones together, or only old ones. One
+// deploy's files all carry the same date, so different dates mean a mix, until the
+// newest is too old for that. (No Age header: straight from the source, as when trying
+// it out locally.)
 const MIX_LASTS = 20 * 60 * 1000;
-function isMixed(files) {
+const dateOf = r => Date.parse(r.headers.get('last-modified'));
+async function checkDates(files) {
   const dates = files.map(f => f.date), newest = Math.max(...dates);
-  return files.some(f => f.viaCache) && dates.some(d => d !== newest) && Date.now() - newest < MIX_LASTS;
+  if (files.some(f => f.viaCache) && dates.some(d => d !== newest) && Date.now() - newest < MIX_LASTS) throw new Error('A deploy is still arriving');
+  const current = await note('live'), ours = current ? await (await caches.open(current)).matchAll() : [];
+  if (ours.some(r => dateOf(r) > newest)) throw new Error('Older than the version we have');
 }
 
 // Fresh copies of every file and the name of the version they make up, or an error if
-// one is missing (offline) or they're a mix: never a bad copy in place of a good one.
+// one is missing (offline) or the dates are wrong: never a bad copy in place of a good one.
 async function download() {
   const files = await Promise.all(ASSETS.map(async url => {
-    const r = await fetch(url, {cache: 'no-cache'}), h = r.headers;
+    const r = await fetch(url, {cache: 'no-cache'});
     if (!r.ok) throw new Error(`${url}: ${r.status}`);
-    return {url, body: await r.arrayBuffer(), type: h.get('content-type') || '', date: Date.parse(h.get('last-modified')), viaCache: h.has('age')};
+    return {url, body: await r.arrayBuffer(), type: r.headers.get('content-type') || '', date: dateOf(r), viaCache: r.headers.has('age')};
   }));
-  if (isMixed(files)) throw new Error('A deploy is still arriving');
+  await checkDates(files);
   const all = await new Blob(files.flatMap(f => [`${f.url} ${f.body.byteLength}\n`, f.body])).arrayBuffer();
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', all));
   return {files, name: OURS + [...hash.slice(0, 5)].map(b => b.toString(16).padStart(2, '0')).join('')};
@@ -87,7 +91,9 @@ async function isWhole(name) {
 async function save({files, name}) {
   if (await isWhole(name)) return;
   const c = await caches.open(name);
-  await Promise.all(files.map(f => c.put(f.url, new Response(f.body, {headers: {'content-type': f.type}}))));
+  await Promise.all(files.map(f => c.put(f.url, new Response(f.body, {
+    headers: {'content-type': f.type, ...(f.date && {'last-modified': new Date(f.date).toUTCString()})}
+  }))));
 }
 
 let live = '';   // the 'live' note, once read

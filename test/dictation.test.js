@@ -3,7 +3,7 @@
 // have written them. One wrong position shown as if it were certain is a failure.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseFix} from '../js/twenny-core.js';
+import {parseFix} from '../src/twenny-core.js';
 import {rng, randomFix, say, WRITERS, FORMATS} from './helpers/dictation.js';
 
 const PER_FORMAT = 25;

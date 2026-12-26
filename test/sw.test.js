@@ -22,7 +22,7 @@ test('after one visit the whole app opens with no signal', async () => {
   assert.equal(await runs(w), 'one');
   assert.equal(await runs(phone.worker()), 'one', 'and when the phone has put the worker to sleep');
   assert.equal(await w.get('?source=home', {mode: 'navigate'}), './ of one');
-  assert.equal(await w.get('js/app.js?v=2'), 'js/app.js of one');
+  assert.equal(await w.get('src/app.js?v=2'), 'src/app.js of one');
   assert.equal(await w.get('somewhere', {mode: 'navigate'}), './ of one');
   assert.equal(await w.get('https://tile.openstreetmap.org/11/357/826.png'), null, 'map tiles aren’t ours to answer');
   assert.equal(await w.get('./', {method: 'POST'}), null);
@@ -72,15 +72,32 @@ test('half a deploy is never saved', async () => {
   assert.equal(await runs(w), 'two');
 });
 
+test('a server that hasn’t caught up can’t bring an old version back', async () => {
+  const {server, phone, w} = await setUp();
+  server.deploy('zero', T1 - MIN);
+  await w.say('check');
+  await assert.rejects(phone.worker().install(), /Older than/);
+  assert.deepEqual(phone.told, []);
+  server.deploy('two', T2);
+  phone.now = T2 + MIN;
+  await w.say('check');
+  await w.say('apply');
+  assert.equal(await runs(w), 'two');
+  phone.told = [];
+  server.deploy('one', T1);
+  await w.say('check');
+  assert.deepEqual(phone.told, []);
+});
+
 test('files that always have different dates only hold an update up for a while', async () => {
   const {server, phone, w} = await setUp();
-  server.deploy('two', T2, ['js/app.js']);
+  server.deploy('two', T2, ['src/app.js']);
   phone.now = T2 + 21 * MIN;
   await w.say('check');
   assert.deepEqual(phone.told, ['update-ready']);
   const local = await setUp();
   local.server.viaCache = false;
-  local.server.deploy('two', T2, ['js/app.js']);
+  local.server.deploy('two', T2, ['src/app.js']);
   local.phone.now = T2;
   await local.w.say('check');
   assert.deepEqual(local.phone.told, ['update-ready'], 'and not at all on a plain local server');
@@ -92,7 +109,7 @@ test('no signal, or a file missing: the working copy stays', async () => {
   server.offline = true;
   await w.say('check');
   server.offline = false;
-  server.files.delete('https://example.github.io/twenny/js/map.js');
+  server.files.delete('https://example.github.io/twenny/src/map.js');
   await w.say('check');
   await assert.rejects(phone.worker().install(), /map\.js: 404/);
   assert.deepEqual(phone.told, []);
