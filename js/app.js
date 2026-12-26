@@ -1,12 +1,16 @@
-// app.js: wires the one Twenny screen together.
+// app.js: wires the one Twenny screen together. What happens between the big button
+// and a fix is entry.js, following the guard is locate.js, the words are fix.js;
+// this passes on taps and typing and draws what they say. New versions are pwa.js,
+// which the page loads on its own, so a fault in here can still be updated away.
 
-import {parseFix, LANDMARKS} from './twenny-core.js';
-import {nearest, fromYou, farWarning, formats, copyText, mapLinks, addRecent} from './fix.js';
+import {LANDMARKS} from './twenny-core.js';
+import {nearest, fromYou, farWarning, formats, copyText, mapLinks, usableRecents, when} from './fix.js';
+import {createEntry} from './entry.js';
+import {createLocator} from './locate.js';
 import {createMap} from './map.js';
-import {registerSW} from './pwa.js';
-import {reread} from './reread.js';
 
 const $ = id => document.getElementById(id);
+const el = (tag, className, textContent = '') => Object.assign(document.createElement(tag), {className, textContent});
 
 const store = {
   get(key, fallback) {
@@ -17,343 +21,227 @@ const store = {
   }
 };
 
-const S = {
-  assumeNW: store.get('twenny.nw', true),
-  fix: null,            // {lat, lon, fmt, notes, text}
-  me: null,             // {lat, lon, acc} in metres
-  recents: store.get('twenny.recent', []),
-  entering: false,      // the Heard box is open (dictating or typing)
-  prefix: ''            // kept text when continuing a partial fix
-};
-
-const map = createMap($('map'), LANDMARKS);
+const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 const heard = $('heard');
+const map = createMap($('map'), LANDMARKS);
+const entry = createEntry({recents: usableRecents(store.get('twenny.recent', [])), assumeNW: store.get('twenny.nw', true)});
 
-/* ---------- parsing and the fix card ---------- */
+/* ---------- drawing ---------- */
 
 // kind: '' (no dot), 'on' (green), 'pend' (green, blinking), 'off' (red).
-function setDot(el, kind) {
-  el.hidden = !kind;
-  el.className = 'status' + (kind === 'pend' ? ' due' : kind === 'off' ? ' over' : '');
+function setDot(dot, kind) {
+  dot.hidden = !kind;
+  dot.className = 'status' + (kind === 'pend' ? ' due' : kind === 'off' ? ' over' : '');
 }
 
-function setStatus(kind, text) {
-  setDot($('parseDot'), kind);
-  $('parseStatus').classList.toggle('err', kind === 'off');
-  $('parseText').textContent = text;
-}
+let pinned = '';      // the fix the map is showing
+let listed = null;    // the recent fixes the list is showing
 
-// Provenance pills: the first a pill, the rest grow out of it.
-function setPills(el, texts) {
-  el.replaceChildren(...texts.map((t, i) => Object.assign(document.createElement('span'), {className: i ? 'pill-tail' : 'pill', textContent: t})));
-}
-
-function update(text) {
-  const r = parseFix(text, S.assumeNW);
-  const whole = r.state === 'ok' && !farWarning(r);
-  // While the box is open, a whole fix near San Diego shows at once; anything
-  // short of that waits for Done. Mid-sentence, "32 34" is a valid fix in the
-  // Atlantic, and the second look shouldn't guess at half a fix.
-  if (S.entering && !whole) {
-    if (r.state === 'empty') setStatus('', 'Tap the mic on your keyboard and say the fix, or type it.');
-    else if (r.state === 'partial') setStatus('pend', r.msg);
-    else setStatus('pend', 'Keep going. Tap Done when the whole fix is in.');
-    S.fix = null;
-    renderFix(false);
-    return;
+function draw({recenter = false} = {}) {
+  const v = entry.view();
+  $('heardCard').classList.toggle('open', v.open);
+  $('doneBtn').hidden = !v.open;
+  $('dock').hidden = v.open;
+  $('talk').textContent = v.button;
+  // Never while the box is open: dictation is still writing in it.
+  if (!v.open && heard.value !== v.text) heard.value = v.text;
+  setDot($('parseDot'), v.status.kind);
+  $('parseStatus').classList.toggle('err', v.status.kind === 'off');
+  $('parseText').textContent = v.status.text;
+  drawFix(v.fix, recenter);
+  if (v.recents !== listed) {
+    if (listed) store.set('twenny.recent', v.recents);
+    drawRecents(v.recents);
   }
-  // Not a whole fix near San Diego: take the second look at the whole thing.
-  if (r.state !== 'empty' && !whole && recheck()) return;
-  if (r.state === 'ok') {
-    setStatus('on', 'Fix: ' + r.fmt.toLowerCase());
-    const moved = !S.fix || S.fix.lat !== r.lat || S.fix.lon !== r.lon;
-    S.fix = {lat: r.lat, lon: r.lon, fmt: r.fmt, notes: r.notes, text: text.trim()};
-    renderFix(moved);
-    return;
-  }
-  if (r.state === 'empty') setStatus('', 'Waiting for a fix');
-  else if (r.state === 'partial') setStatus('pend', r.msg);
-  else setStatus('off', r.msg);
-  S.fix = null;
-  renderFix(false);
 }
 
-function renderFix(pan) {
-  const fix = S.fix;
+function drawFix(fix, recenter) {
   $('fixCard').hidden = !fix;
-  if (!fix) { map.clearFix(); return; }
-  const near = nearest(fix);
-  const warn = farWarning(fix);
-  $('whereLm').textContent = near.line;
-  $('whereLm').hidden = !!warn;
+  if (!fix) { pinned = ''; map.clearFix(); return; }
+  const near = nearest(fix), warn = farWarning(fix), f = formats(fix), links = mapLinks(fix);
   $('farWarn').hidden = !warn;
-  if (warn) $('farWarn').replaceChildren(Object.assign(document.createElement('b'), {textContent: 'Far from San Diego. '}), warn);
-  $('whereYou').hidden = !S.me;
-  if (S.me) $('whereYou').textContent = fromYou(S.me, fix);
-  const f = formats(fix);
-  const cell = (id, s) => { $(id).replaceChildren(...s.split('  ').map(t => Object.assign(document.createElement('span'), {textContent: t}))); };
-  cell('fDDM', f.ddm); cell('fDMS', f.dms); $('fDD').textContent = f.dd;
-  setPills($('fixPills'), [fix.fmt, ...fix.notes]);
-  const links = mapLinks(fix);
+  if (warn) $('farWarn').replaceChildren(el('b', '', 'Far from San Diego. '), warn);
+  $('whereLm').hidden = !!warn;
+  $('whereLm').textContent = near.line;
+  drawYou(fix);
+  $('others').hidden = !fix.others.length;
+  $('othersList').replaceChildren(...fix.others.map((o, i) => row(o.readAs, nearest(o).line, 'Use this', () => { entry.choose(i); draw(); })));
+  const parts = s => s.split('  ').map(t => el('span', '', t));   // latitude and longitude wrap as wholes
+  $('fDDM').replaceChildren(...parts(f.ddm));
+  $('fDMS').replaceChildren(...parts(f.dms));
+  $('fDD').textContent = f.dd;
+  $('fixPills').replaceChildren(...[fix.fmt, ...fix.notes].filter(Boolean).map((t, i) => el('span', i ? 'pill-tail' : 'pill', t)));
   $('appleBtn').href = links.apple;
   $('googleBtn').href = links.google;
-  if (pan) map.showFix(fix, near, !!warn);
+  const at = fix.lat + ',' + fix.lon;
+  if (at !== pinned || recenter) { pinned = at; map.showFix(fix, near, !!warn); }
 }
 
-// The second look (reread.js) at the whole text: the usual speech-to-text
-// slips, kept only if one lands near San Diego. True if it found a reading.
-function recheck() {
-  const rr = reread(heard.value, S.assumeNW);
-  if (!rr) return false;
-  const moved = !S.fix || S.fix.lat !== rr.lat || S.fix.lon !== rr.lon;
-  S.fix = {lat: rr.lat, lon: rr.lon, fmt: rr.fmt, notes: [...rr.notes, 'Re-read'], text: heard.value.trim()};
-  setStatus('on', rr.unsure ? 'Re-read, but it could be read more than one way. Check the fix.' : 'Re-read the whole thing. Check the fix.');
-  renderFix(moved);
-  return true;
+function drawYou(fix) {
+  const {me} = locator.view();
+  $('whereYou').hidden = !me;
+  if (me) $('whereYou').textContent = fromYou(me, fix);
 }
 
-/* ---------- recent fixes ---------- */
-
-function commit() {
-  if (!S.fix) return;
-  S.recents = addRecent(S.recents, {...S.fix, t: Date.now()});
-  store.set('twenny.recent', S.recents);
-  renderRecents();
-  // Make sure the answer (and the line from you) isn't hidden under the talk button.
-  const answer = !$('whereYou').hidden ? $('whereYou') : $('farWarn').hidden ? $('whereLm') : $('farWarn');
-  answer.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+// A tappable line: what it is, where that is, and a note on the right.
+function row(title, meta, note, onTap) {
+  const b = Object.assign(el('button', 'row rec'), {type: 'button'}), who = el('span', 'who');
+  who.append(el('span', 'fixline', title), el('span', 'meta', meta));
+  b.append(who, el('span', 'amt', note));
+  b.addEventListener('click', onTap);
+  return b;
 }
 
-function when(t) {
-  const d = new Date(t), now = new Date();
-  const time = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
-  return d.toDateString() === now.toDateString() ? time : d.toLocaleDateString([], {month: 'short', day: 'numeric'}) + ' ' + time;
+function drawRecents(recents) {
+  listed = recents;
+  $('recentSec').hidden = !recents.length;
+  $('recentCount').textContent = recents.length;
+  $('recentList').replaceChildren(...recents.map(e => row(formats(e).ddm, farWarning(e) ? 'Far from San Diego' : nearest(e).line, when(e.t), () => {
+    heard.blur();
+    entry.pick(e);
+    draw({recenter: true});
+    ($('map').hidden ? $('fixCard') : $('map')).scrollIntoView({block: 'start', behavior: smooth()});
+  })));
 }
-
-const el = (tag, className, textContent) => Object.assign(document.createElement(tag), {className, textContent});
-
-function renderRecents() {
-  $('recentSec').hidden = !S.recents.length;
-  $('recentCount').textContent = S.recents.length;
-  $('recentList').replaceChildren(...S.recents.map(e => {
-    const b = el('button', 'row rec');
-    b.type = 'button';
-    const who = el('span', 'who');
-    who.append(el('span', 'fixline', formats(e).ddm), el('span', 'meta', farWarning(e) ? 'Far from San Diego' : nearest(e).line));
-    b.append(who, el('span', 'amt', when(e.t)));
-    b.addEventListener('click', () => {
-      heard.value = e.text;
-      S.fix = {lat: e.lat, lon: e.lon, fmt: e.fmt, notes: e.notes || [], text: e.text};
-      setStatus('on', 'From recent fixes, ' + when(e.t));
-      renderFix(true);
-      window.scrollTo({top: 0, behavior: 'smooth'});
-    });
-    return b;
-  }));
-}
-
-function setRecentOpen(open) {
-  $('recentToggle').setAttribute('aria-expanded', String(open));
-  $('recentBody').hidden = !open;
-  store.set('twenny.recentOpen', open);
-}
-$('recentHead').addEventListener('click', () => setRecentOpen($('recentBody').hidden));
-$('recentClear').addEventListener('click', () => {
-  if (!confirm('Clear all recent fixes on this phone?')) return;
-  S.recents = [];
-  store.set('twenny.recent', S.recents);
-  renderRecents();
-});
 
 /* ---------- entering a fix ---------- */
 
-// Voice comes from the dictation mic on the phone's keyboard, the same on every
-// phone: the big button opens the Heard box with the keyboard up, the guard
-// taps the keyboard's mic (or types), then taps Done. Twenny doesn't use the
-// browser's speech API: on iPhones it went deaf too often (Oct 2026).
-const talk = $('talk');
-let openAtPress = false;   // was the box open when the finger came down on the button?
-
-function setEntering(on) {
-  S.entering = on;
-  talk.setAttribute('aria-pressed', String(on));
-  talk.textContent = on ? 'Done' : 'Say or type a fix';
-}
-
-// Tapping Done closes the keyboard before the tap lands (the box loses focus
-// first), so whether this is Done is decided when the finger comes down.
-talk.addEventListener('pointerdown', () => { openAtPress = S.entering; });
-talk.addEventListener('click', () => {
-  const done = S.entering || openAtPress;
-  openAtPress = false;
-  if (done) { heard.blur(); return; }
-  // A new fix: clear the last one, unless only half of one is in ("heard the
-  // latitude", no fix on screen); then keep it and add the rest.
-  if (!S.fix && parseFix(heard.value, S.assumeNW).state === 'partial') heard.value = heard.value.trimEnd() + ' ';
-  else heard.value = '';
-  heard.focus();   // inside the tap, so the keyboard opens
+// Voice is the dictation mic on the phone's keyboard, the same on every phone: the
+// big button opens the Heard box with the keyboard up, and the guard taps the
+// keyboard's mic, or types. Done sits in the Heard card, because the keyboard
+// covers the bottom of the screen.
+$('talk').addEventListener('click', () => {
+  heard.value = entry.start();
+  draw();
+  $('heardCard').scrollIntoView({block: 'start'});
+  heard.focus({preventScroll: true});   // inside the tap, or the keyboard stays down
   heard.setSelectionRange(heard.value.length, heard.value.length);
 });
 
-/* ---------- typing ---------- */
+function done() {
+  if (!entry.view().open) return;
+  entry.done();
+  draw();
+  // Once the keyboard is out of the way, make sure the answer isn't under the button.
+  setTimeout(() => {
+    const answer = ['whereYou', 'whereLm', 'farWarn'].map($).find(line => !line.hidden);
+    if (!$('fixCard').hidden && !entry.view().open) answer.scrollIntoView({block: 'nearest', behavior: smooth()});
+  }, 300);
+}
 
-heard.addEventListener('input', () => update(heard.value));
-heard.addEventListener('focus', () => { setEntering(true); update(heard.value); });
-// Done, Enter, or tapping elsewhere: read the whole thing and save it.
+heard.addEventListener('focus', () => { entry.edit(); draw(); });
+heard.addEventListener('input', () => { entry.input(heard.value); draw(); });
 heard.addEventListener('blur', () => {
-  setEntering(false);
-  update(heard.value);
-  commit();
+  // Switching to another app takes the cursor away for a moment; that isn't Done.
+  if (document.activeElement !== heard) done();
 });
-heard.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); heard.blur(); }
+heard.addEventListener('beforeinput', e => {
+  if (e.inputType === 'insertLineBreak') { e.preventDefault(); heard.blur(); }   // Enter
+});
+$('doneBtn').addEventListener('click', () => { heard.blur(); done(); });
+$('clearBtn').addEventListener('click', () => { entry.clear(); heard.blur(); draw(); });
+
+// A tap on anything else would take the cursor out of the box before it landed, and
+// that means Done: Clear would save the very fix it's there to throw away. So while
+// the box is open taps leave the cursor alone, and one outside the Heard card closes
+// the box after it has done its own job.
+const typing = e => entry.view().open && e.target instanceof Element;
+document.addEventListener('mousedown', e => { if (typing(e) && !e.target.closest('textarea, select')) e.preventDefault(); });
+document.addEventListener('click', e => { if (typing(e) && !e.target.closest('#heardCard, #talk')) heard.blur(); });
+
+$('nwBox').checked = store.get('twenny.nw', true);
+$('nwBox').addEventListener('change', e => {
+  store.set('twenny.nw', e.target.checked);
+  entry.setAssume(e.target.checked);
+  draw();
 });
 
-$('clearBtn').addEventListener('click', () => {
-  heard.value = '';
-  update('');
-});
-
-const nwBox = $('nwBox');
-const renderNW = () => { nwBox.checked = S.assumeNW; };
-nwBox.addEventListener('change', () => {
-  S.assumeNW = nwBox.checked;
-  store.set('twenny.nw', S.assumeNW);
-  renderNW();
-  update(heard.value);
-});
-
-/* ---------- actions ---------- */
+/* ---------- copy, recent fixes ---------- */
 
 let toastTimer = 0;
 function toast(msg) {
-  const el = $('toast');
-  el.textContent = msg;
-  el.hidden = false;
+  $('toast').textContent = msg;
+  $('toast').hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2200);
 }
 
 $('copyBtn').addEventListener('click', async () => {
-  if (!S.fix) return;
-  const text = copyText(S.fix);
+  const {fix} = entry.view();
+  if (!fix) return;
+  const text = copyText(fix);
+  let copied = true;
   try {
     await navigator.clipboard.writeText(text);
   } catch (e) {
-    const t = Object.assign(document.createElement('textarea'), {value: text});
+    const t = Object.assign(el('textarea'), {value: text});
     document.body.append(t);
     t.select();
-    document.execCommand('copy');
+    copied = document.execCommand('copy');
     t.remove();
   }
-  toast('Copied ' + text);
+  toast(copied ? 'Copied ' + text : 'Couldn’t copy. Press and hold the numbers instead.');
+});
+
+function openRecents(open) {
+  $('recentToggle').setAttribute('aria-expanded', String(open));
+  $('recentBody').hidden = !open;
+}
+$('recentHead').addEventListener('click', () => {
+  const open = $('recentBody').hidden;
+  store.set('twenny.recentOpen', open);
+  openRecents(open);
+});
+$('recentClear').addEventListener('click', () => {
+  if (!confirm('Clear all recent fixes on this phone?')) return;
+  entry.forget();
+  draw();
 });
 
 /* ---------- my location ---------- */
 
-let watchId = null;   // tracking the guard's position
-let asking = false;   // waiting on the first request (and the phone's prompt)
+const locator = createLocator({
+  geo: navigator.geolocation,
+  permission: async () => { try { return (await navigator.permissions.query({name: 'geolocation'})).state; } catch (e) { return 'unknown'; } },
+  remember: on => store.set('twenny.loc', on),
+  onChange: drawLocation
+});
 
 // The header's location pill: "GPS" with its dot, then what it's doing.
-function setLoc(kind, text) {
-  $('locName').firstChild.textContent = kind ? 'GPS ' : 'Location off';
-  setDot($('locDot'), kind);
-  $('locText').hidden = !kind;
-  $('locText').textContent = text;
-  $('locBtn').textContent = watchId === null && !asking ? 'Use my location' : 'Stop';
+function drawLocation() {
+  const v = locator.view(), {fix} = entry.view();
+  $('locName').firstChild.textContent = v.kind ? 'GPS ' : 'Location off';
+  setDot($('locDot'), v.kind);
+  $('locText').hidden = !v.kind;
+  $('locText').textContent = v.text;
+  $('locBtn').textContent = v.on ? 'Stop' : 'Use my location';
+  if (v.me) map.showMe(v.me); else map.hideMe();
+  if (fix) drawYou(fix);
 }
+$('locBtn').addEventListener('click', () => locator.toggle());
 
-// 'granted' | 'prompt' | 'denied', or 'unknown' where the browser can't say.
-async function permissionState() {
-  try { return (await navigator.permissions.query({name: 'geolocation'})).state; } catch (e) { return 'unknown'; }
-}
-
-const GEO = {enableHighAccuracy: true, maximumAge: 10000, timeout: 30000};
-
-function gotPosition(p) {
-  S.me = {lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy};
-  store.set('twenny.loc', true);
-  setLoc('on', '±' + Math.round(p.coords.accuracy * 1.0936) + ' yd');
-  map.showMe(S.me);
-  renderFix(false);
-}
-
-function locError(err) {
-  if (err.code === err.PERMISSION_DENIED) { stopLoc(); setLoc('off', 'Blocked'); }
-  else if (!S.me) setLoc(err.code === err.POSITION_UNAVAILABLE ? 'off' : 'pend', err.code === err.POSITION_UNAVAILABLE ? 'No position' : 'Still looking…');
-}
-
-const track = () => { watchId = navigator.geolocation.watchPosition(gotPosition, locError, GEO); };
-
-// The tap's first act is a one-off location request: if Twenny hasn't been
-// allowed yet, that's what makes the phone show its own "use your current
-// location" prompt. Tracking starts once the guard has answered it.
-function startLoc() {
-  if (!('geolocation' in navigator)) { setLoc('off', 'Not available'); return; }
-  asking = true;
-  navigator.geolocation.getCurrentPosition(p => {
-    if (!asking) return;           // stopped while the prompt was up
-    asking = false;
-    track();
-    gotPosition(p);
-  }, err => {
-    if (!asking) return;
-    asking = false;
-    if (err.code === err.PERMISSION_DENIED) return locError(err);
-    track();                       // allowed, just no position yet: keep trying
-    locError(err);
-  }, GEO);
-  setLoc('pend', 'Finding you…');
-  permissionState().then(state => { if (state === 'prompt' && asking) setLoc('pend', 'Allow location when asked'); });
-}
-
-function stopLoc() {
-  asking = false;
-  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
-  watchId = null;
-  S.me = null;
-  store.set('twenny.loc', false);
-  map.hideMe();
-  setLoc('', '');
-  renderFix(false);
-}
-
-$('locBtn').addEventListener('click', () => (watchId === null && !asking ? startLoc() : stopLoc()));
-
-/* ---------- theme, version, offline, updates ---------- */
+/* ---------- theme ---------- */
 
 function applyTheme(t) {
-  const root = document.documentElement;
-  if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
-  store.set('twenny.theme', t);
-  $('themeSel').value = t;
+  const root = document.documentElement, forced = t === 'light' || t === 'dark';
+  if (forced) root.dataset.theme = t; else delete root.dataset.theme;
+  $('themeSel').value = forced ? t : 'auto';
   syncThemeColor();
 }
 function syncThemeColor() {
-  const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
-  document.querySelector('meta[name="theme-color"]').content = paper;
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
 }
-$('themeSel').addEventListener('change', e => applyTheme(e.target.value));
+$('themeSel').addEventListener('change', e => { store.set('twenny.theme', e.target.value); applyTheme(e.target.value); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeColor);
-
-registerSW(apply => {
-  const b = $('updateBtn');
-  b.hidden = false;
-  b.onclick = () => { b.textContent = 'Refreshing…'; apply(); };
-}, v => { $('ver').textContent = v; });
 
 /* ---------- start ---------- */
 
 applyTheme(store.get('twenny.theme', 'auto'));
-renderNW();
-setEntering(false);
-renderRecents();
-setRecentOpen(store.get('twenny.recentOpen', false));
-update('');
-// Location was on last time (the guard tapped Use my location and didn't Stop):
-// turn it back on. If the browser still remembers the Allow this is silent;
-// if it doesn't, its own prompt shows. A refusal is respected: nothing is asked.
-if (store.get('twenny.loc', false)) {
-  permissionState().then(state => { if (state !== 'denied') startLoc(); });
-}
-addEventListener('load', () => map.resize());
+openRecents(store.get('twenny.recentOpen', false) === true);
+draw();
+if (store.get('twenny.loc', false)) locator.resume();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  locator.wake();
+  drawRecents(entry.view().recents);   // "2:05 PM" may be yesterday's by now
+});

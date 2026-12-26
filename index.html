@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="css/theme.css">
 <link rel="stylesheet" href="css/app.css">
+<!-- On its own, so new versions still arrive when something in the app itself is broken. -->
+<script type="module" src="js/pwa.js"></script>
 </head>
 <body>
 <main class="wrap">
@@ -33,23 +35,30 @@
     <span class="pills" id="locPills"><span class="pill" id="locName">Location off<span class="status" id="locDot" hidden></span></span><span class="pill-tail" id="locText" hidden></span></span>
   </header>
 
-  <section class="cond" aria-labelledby="heardLbl">
+  <section class="cond" id="heardCard" aria-labelledby="heardLbl">
     <div class="card-top">
       <label class="lbl" id="heardLbl" for="heard">Heard</label>
       <button class="btn small" id="clearBtn" type="button">Clear</button>
     </div>
     <textarea id="heard" rows="2" placeholder="Say it with the mic on your keyboard, or type it" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></textarea>
     <p class="turn heard-status" id="parseStatus" aria-live="polite"><span class="status" id="parseDot" hidden></span><span id="parseText">Waiting for a fix</span></p>
+    <button class="talk done" id="doneBtn" type="button" hidden>Done</button>
     <label class="check"><input type="checkbox" id="nwBox" checked> Assume N &amp; W when no direction is said</label>
   </section>
 
   <div class="map" id="map" role="region" aria-label="Map"></div>
 
-  <section class="cond" id="fixCard" hidden aria-live="polite" aria-labelledby="fixLbl">
+  <section class="cond" id="fixCard" hidden aria-labelledby="fixLbl">
     <span class="lbl" id="fixLbl">Fix</span>
-    <p class="stale" id="farWarn" hidden></p>
-    <p class="val" id="whereLm"></p>
+    <div aria-live="polite">
+      <p class="stale" id="farWarn" hidden></p>
+      <p class="val" id="whereLm"></p>
+    </div>
     <p class="turn" id="whereYou" hidden></p>
+    <div class="others" id="others" hidden>
+      <span class="lbl">Could also be</span>
+      <div class="rows" id="othersList"></div>
+    </div>
     <div class="trains fmts">
       <div class="train"><span class="ht" id="fDDM"></span><span class="tag">DDM</span></div>
       <div class="train"><span class="ht" id="fDMS"></span><span class="tag">DMS</span></div>
@@ -83,8 +92,8 @@
   </nav>
 </main>
 
-<div class="dock">
-  <div class="tabs dock-track"><button class="talk" id="talk" type="button" aria-pressed="false">Say or type a fix</button></div>
+<div class="dock" id="dock">
+  <div class="tabs dock-track"><button class="talk" id="talk" type="button">Say or type a fix</button></div>
 </div>
 
 <p class="toast" id="toast" role="status" hidden></p>

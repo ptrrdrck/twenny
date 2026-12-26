@@ -20,11 +20,11 @@
   --dot-ok:#5FBF86; --dot-over:#FF6B6B;
   --shadow:0 1px 2px rgba(22,35,43,.08), 0 4px 14px rgba(22,35,43,.06);
   --r:10px;
-  /* Twenny-only: the fix (map pin, talk button while listening) */
+  /* Twenny-only: the fix (the map pin, and the Done button) */
   --pin:#E0A800; --pin-ink:#16232B;
   /* Twenny-only: OSM tiles are bright; dimmed in dark mode */
   --tile-filter:none;
-  /* Twenny-only layout: height of the sticky talk bar */
+  /* Twenny-only layout: height of the sticky entry button */
   --dock-h:88px;
 }
 @media (prefers-color-scheme: dark){

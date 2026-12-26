@@ -19,7 +19,7 @@ function refs(file) {
   const pat = file.endsWith('.html') ? /(?:href|src)="([^"]+)"/g
     : file.endsWith('.css') ? /url\(([^)]+)\)/g
     : file.endsWith('.webmanifest') ? /"src":\s*"([^"]+)"/g
-    : /(?:import|from)\s*['"]([^'"]+)['"]/g;
+    : /^(?:import|export)\s(?:[^'"()=;]*\sfrom\s*)?['"]([^'"]+)['"]/gm;
   return [...src.matchAll(pat)].map(m => m[1].replace(/^["']|["']$/g, ''))
     .filter(u => !/^(https?:|data:|#|mailto:)/.test(u))
     .map(u => posix.normalize(posix.join(posix.dirname(file), u)));

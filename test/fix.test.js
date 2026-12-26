@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {nearest, fromYou, relTo, farWarning, formats, copyText, mapLinks, addRecent} from '../js/fix.js';
+import {nearest, fromYou, relTo, farWarning, formats, copyText, mapLinks, addRecent, usableRecents, when} from '../js/fix.js';
 
 const PIER = {lat: 32.5794, lon: -117.1339};
 
@@ -49,4 +49,17 @@ test('addRecent keeps newest first, skips repeats, caps length', () => {
   assert.deepEqual(addRecent([b, a], again), [again, a]);
   const many = Array.from({length: 30}, (_, i) => ({lat: 32 + i / 100, lon: -117, t: i}));
   assert.equal(many.reduce((l, e) => addRecent(l, e, 25), []).length, 25);
+});
+
+test('recent fixes saved on the phone: anything that isn’t a fix is dropped', () => {
+  const good = {lat: 32.6, lon: -117.1, t: 1};
+  assert.deepEqual(usableRecents([good, null, {}, {lat: '32', lon: 5, t: 1}, {lat: 1, lon: NaN, t: 2}]), [good]);
+  for (const junk of [null, 'x', {}, 7]) assert.deepEqual(usableRecents(junk), []);
+});
+
+test('when: a time today, a date before that', () => {
+  const now = new Date(2026, 9, 26, 14, 5).getTime();
+  assert.match(when(now, now), /2:05/);
+  assert.doesNotMatch(when(now, now), /26/);
+  assert.match(when(now - 3 * 86400000, now), /23.*2:05/);
 });
